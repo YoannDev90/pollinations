@@ -1,8 +1,11 @@
-import type { Usage } from "@shared/registry/registry.ts";
+import type { PricingInput, Usage } from "@shared/registry/registry.ts";
 import { callAssetHarvester } from "./models/assetHarvesterModel.ts";
 import { callRodinFalAPI } from "./models/rodinModel.ts";
+import { callSf3d } from "./models/sf3dModel.ts";
 import { callTrellis2Fal } from "./models/trellis2FalModel.ts";
 import { callTrellis2 } from "./models/trellis2Model.ts";
+import { callTripoP2 } from "./models/tripoP2Model.ts";
+import { callTripoSr } from "./models/triposrModel.ts";
 import type { Model3dParams } from "./params.ts";
 
 export interface Model3dGenerationResult {
@@ -11,6 +14,7 @@ export interface Model3dGenerationResult {
     trackingData?: {
         actualModel?: string;
         usage?: Usage;
+        providerBilling?: PricingInput["providerBilling"];
     };
 }
 
@@ -25,8 +29,14 @@ export async function createAndReturnModel3d(
             return await callTrellis2Fal(safeParams);
         case "nvidia/asset-harvester":
             return await callAssetHarvester(safeParams);
+        case "stability-ai/sf3d":
+            return await callSf3d(safeParams);
         case "hyper3d/rodin-2.5":
             return await callRodinFalAPI(prompt, safeParams);
+        case "stability-ai/triposr":
+            return await callTripoSr(safeParams);
+        case "tripo3d/p2":
+            return await callTripoP2(prompt, safeParams);
         default:
             throw new Error(
                 `3D generation not supported for model: ${safeParams.model}`,

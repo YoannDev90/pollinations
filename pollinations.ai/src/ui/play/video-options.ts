@@ -1,43 +1,65 @@
-// These choices follow Gen's video handlers; capabilities decide reference inputs.
-export function videoOptions(id: string, capabilities: readonly string[]) {
-    const ratios = ["16:9", "9:16"];
-    if (id === "minimax/minimax-h3") ratios.splice(1);
-    else if (id.startsWith("x-ai/")) ratios.push("1:1", "4:3", "3:4");
-    else if (
-        id.startsWith("minimax/") ||
-        id.startsWith("bytedance/") ||
-        id.startsWith("heygen/") ||
-        id === "alibaba/happyhorse-1.1"
-    ) {
-        ratios.push("1:1", "4:3", "3:4", "21:9");
-        if (
-            id === "alibaba/happyhorse-1.1" ||
-            id === "bytedance/seedance-1-pro-fast"
-        )
-            ratios.push("9:21");
-    } else if (id === "alibaba/wan-2.7" || id === "alibaba/wan-3.0")
-        ratios.push("1:1", "4:3", "3:4");
-    const optionalSound =
-        id.startsWith("google/veo-") ||
-        id.startsWith("bytedance/seedance-2.") ||
-        id === "alibaba/wan-3.0";
+import type { ModelInfo } from "@pollinations/sdk";
+import { playgroundModelOverride } from "../../data/playground-model-overrides";
+
+export function videoReferenceOptions(
+    model?: Pick<
+        ModelInfo,
+        | "max_reference_images"
+        | "max_reference_videos"
+        | "max_reference_audios"
+        | "frame_conflicts"
+    >,
+    audioLimit = model?.max_reference_audios,
+) {
+    const limits = {
+        image: model?.max_reference_images,
+        video: model?.max_reference_videos,
+        audio: audioLimit,
+    };
     return {
-        ratios: id === "minimax/minimax-h3" ? ratios : ["", ...ratios],
-        sound: optionalSound
-            ? "optional"
-            : capabilities.includes("audio_output")
-              ? "on"
-              : "off",
-        defaultSound: !id.startsWith("google/veo-"),
-        exclusiveReferences:
-            id === "alibaba/wan-2.7" ||
-            id === "alibaba/wan-3.0" ||
-            id === "minimax/minimax-h3-max",
-    } as const;
+        limits,
+        conflictsWithFrames: (media: keyof typeof limits) =>
+            model?.frame_conflicts === "all" ||
+            (model?.frame_conflicts === "images" && media === "image"),
+    };
 }
 
-export function reproducibleApiUrl(url: string) {
-    const request = new URL(url);
-    request.searchParams.set("key", "YOUR_API_KEY");
-    return request.toString();
+// Suggestions for Play when a model has no catalog list. Auto is a UI choice.
+const basic = ["16:9", "9:16", "1:1"];
+const standard = [...basic, "4:3", "3:4"];
+const ultrawide = [...standard, "21:9"];
+export const videoRatioPresets: Record<string, readonly string[]> = {
+    default: ["16:9", "9:16"],
+    source: [],
+    basic,
+    standard,
+    ultrawide,
+    "ultrawide-and-tall": [...ultrawide, "9:21"],
+};
+
+export function videoOptions(
+    id: string,
+    capabilities: readonly string[],
+    aspectRatios?: readonly string[],
+) {
+    const rules = playgroundModelOverride(id);
+    const choices =
+        aspectRatios ?? videoRatioPresets[rules?.ratioPreset ?? "default"];
+    // Source-controlled and fixed ratios need no choice.
+    const ratios = choices.length > 1 ? ["", ...choices] : choices;
+    const preferred = rules?.defaultRatio;
+    const soundToggle = rules?.soundToggleDefault;
+    return {
+        ratios,
+        defaultRatio:
+            preferred && ratios.includes(preferred)
+                ? preferred
+                : (ratios[0] ?? ""),
+        sound: !capabilities.includes("audio_output")
+            ? "off"
+            : soundToggle === undefined
+              ? "on"
+              : "optional",
+        defaultSound: soundToggle ?? true,
+    } as const;
 }

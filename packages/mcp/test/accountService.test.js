@@ -4,7 +4,10 @@ import { accountTools } from "../src/services/accountService.js";
 
 const CONTEXT = { http: { authInfo: { token: "sk_test" } } };
 const tools = Object.fromEntries(
-    accountTools.map(([name, , shape, handler]) => [name, { shape, handler }]),
+    accountTools.map(([name, description, shape, handler]) => [
+        name,
+        { description, shape, handler },
+    ]),
 );
 
 // Each tool call must become exactly this request against the account API.
@@ -30,6 +33,7 @@ const REQUESTS = [
     ],
     ["getEarnings", { days: 30 }, "GET", "/account/earnings?days=30"],
     ["listQuests", {}, "GET", "/account/quests"],
+    ["getProfile", {}, "GET", "/account/profile"],
     ["listKeys", {}, "GET", "/account/keys"],
     [
         "createKey",
@@ -58,6 +62,18 @@ const REQUESTS = [
     ],
     ["createKey", { name: "bot" }, "POST", "/account/keys", { name: "bot" }],
     ["revokeKey", { id: "abc123" }, "DELETE", "/account/keys/abc123"],
+    ["listSites", {}, "GET", "/account/sites"],
+    [
+        "deploySite",
+        {
+            name: "my-app",
+            files: [{ file: "index.html", data: "<h1>Hi</h1>" }],
+        },
+        "PUT",
+        "/account/sites/my-app",
+        { files: [{ file: "index.html", data: "<h1>Hi</h1>" }] },
+    ],
+    ["deleteSite", { name: "my-app" }, "DELETE", "/account/sites/my-app"],
 ];
 
 function mockFetch(t, respond) {
@@ -93,7 +109,7 @@ for (const [name, args, method, path, body] of REQUESTS) {
 }
 
 test("getBalance preserves the paid balance needed to assess paid-only models", async (t) => {
-    // Paid-only models spend paid Pollen, not the total; pass through the
+    // Paid-only models spend paid credit, not the total; pass through the
     // gateway's breakdown while preserving the existing pollen and note fields.
     mockFetch(t, () =>
         Response.json({
@@ -110,7 +126,7 @@ test("getBalance preserves the paid balance needed to assess paid-only models", 
     assert.equal(balance.accountBalance.paid, 0);
     assert.equal(
         balance.note,
-        "Pollen balance for the authenticated key. Key-scoped when the key has its own budget, otherwise account-wide.",
+        "Balance in US dollars for the authenticated key. Key-scoped when the key has its own budget, otherwise account-wide.",
     );
 });
 
@@ -122,6 +138,14 @@ test("getBalance omits accountBalance when the gateway omits it", async (t) => {
 
     assert.equal(balance.pollen, 5);
     assert.equal("accountBalance" in balance, false);
+});
+
+test("getBalance explains the budgeted-key exception to account:usage", () => {
+    assert.match(tools.getBalance.description, /own budget/);
+    assert.doesNotMatch(
+        tools.getBalance.description,
+        /Requires an API key with 'account:usage'/,
+    );
 });
 
 test("getUsage lists 20 requests unless told otherwise", () => {

@@ -77,7 +77,7 @@ async function generateWithTimestamps(
 export function createAudioCommand() {
     return new Command("audio")
         .description(
-            "Generate speech or music from text (stdin ok). Discover voices: polli models --type audio --json | jq '.[].voices'",
+            "Generate speech or music from text (stdin ok). Discover voices: polli models --type audio --voices",
         )
         .addHelpText(
             "after",
@@ -85,7 +85,7 @@ export function createAudioCommand() {
         )
         .argument("[text]", "Text to speak (or pipe via stdin)")
         .option("--voice <voice>", "Voice name (default: the model's own)")
-        .option("--format <fmt>", "mp3/opus/aac/flac/wav", "mp3")
+        .option("--format <fmt>", "mp3/opus/aac/flac/wav/pcm", "mp3")
         .option("--model <model>", "Audio model")
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
@@ -116,6 +116,7 @@ export function createAudioCommand() {
 
             // Before the paid request, so a bad --output folder costs nothing.
             prepareOutputPath(output);
+            if (opts.timestamps) prepareOutputPath(`${output}.json`);
             if (isHuman) printInfo("Generating audio...");
 
             try {

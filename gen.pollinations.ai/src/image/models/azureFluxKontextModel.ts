@@ -21,7 +21,6 @@ import {
     contentPolicyMessage,
     firstContentPolicyMessage,
 } from "../utils/contentModeration.ts";
-import { logGptImageError } from "../utils/gptImageLogger.ts";
 import { base64ToBuffer, downloadUserImage } from "../utils/imageDownload.ts";
 
 const logError = debug("pollinations:error");
@@ -63,6 +62,7 @@ function flux2Endpoint(modelPath: string): string {
 }
 
 type AzureFluxResponse = {
+    stop_reason?: unknown;
     data?: Array<{
         b64_json?: string;
         content_filter_results?: unknown;
@@ -120,6 +120,9 @@ function contentPolicyReason(data: AzureFluxResponse): string | undefined {
     const categories = filteredCategories(first?.content_filter_results);
     if (categories.length > 0) {
         return `Content filter blocked categories: ${categories.join(", ")}`;
+    }
+    if (data.stop_reason === "refusal") {
+        return "Provider reported stop_reason=refusal";
     }
 
     const rootError = errorSummary(data.error);
@@ -183,13 +186,12 @@ function toAspectRatio(width: number, height: number): string {
  * Supports both text-to-image generation and image-to-image editing
  * @param {string} prompt - The prompt for image generation or editing
  * @param {Object} safeParams - The parameters for image generation or editing
- * @param {Object} userInfo - Complete user authentication info object
  * @returns {Promise<ImageGenerationResult>}
  */
 export async function callAzureFluxKontext(
     prompt: string,
     safeParams: ImageParams,
-    userInfo: AuthResult,
+    _userInfo: AuthResult,
 ): Promise<ImageGenerationResult> {
     const apiKey = getImageEnv("AZURE_MYCELI_PROD_API_KEY");
 
@@ -205,7 +207,7 @@ export async function callAzureFluxKontext(
     );
 
     logCloudflare("Checking prompt safety...");
-    await requireSafePrompt(prompt, safeParams, userInfo);
+    await requireSafePrompt(prompt);
 
     const requestBody: Record<string, unknown> = {
         prompt: sanitizeString(prompt),
@@ -217,7 +219,6 @@ export async function callAzureFluxKontext(
     if (isEditMode) {
         try {
             const imageUrl = safeParams.image[0];
-            logCloudflare(`Fetching image from URL: ${imageUrl}`);
 
             const { buffer } = await downloadUserImage(imageUrl);
 
@@ -225,20 +226,13 @@ export async function callAzureFluxKontext(
             const imageSafetyResult = await analyzeImageSafety(buffer);
 
             if (!imageSafetyResult.safe) {
-                const errorMessage = `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`;
-                const error = new Error(errorMessage);
-                await logGptImageError(
-                    prompt,
-                    safeParams,
-                    userInfo,
-                    error,
-                    imageSafetyResult,
+                throw new Error(
+                    `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
                 );
-                throw error;
             }
             requestBody.input_image = buffer.toString("base64");
         } catch (error) {
-            logError("Error processing image for editing:", error);
+            logError("Error processing image for editing");
             if (error instanceof UpstreamError) throw error;
             throw new Error(`Failed to process image: ${error.message}`);
         }
@@ -248,11 +242,6 @@ export async function callAzureFluxKontext(
             safeParams.height,
         );
     }
-
-    logCloudflare("Calling Azure Flux Kontext API with params:", {
-        ...requestBody,
-        input_image: requestBody.input_image ? "[base64]" : undefined,
-    });
 
     const response = await fetch(AZURE_FLUX_KONTEXT_ENDPOINT, {
         method: "POST",
@@ -313,7 +302,7 @@ export async function callAzureFluxKontext(
 export async function callAzureFlux11Pro(
     prompt: string,
     safeParams: ImageParams,
-    userInfo: AuthResult,
+    _userInfo: AuthResult,
 ): Promise<ImageGenerationResult> {
     const model = safeParams.model as keyof typeof AZURE_FLUX_11_PRO_ROUTES;
     const route = AZURE_FLUX_11_PRO_ROUTES[model];
@@ -346,7 +335,7 @@ export async function callAzureFlux11Pro(
         throw new Error(
             `${route.apiKeyEnv} not found in environment variables`,
         );
-    await requireSafePrompt(prompt, safeParams, userInfo);
+    await requireSafePrompt(prompt);
 
     const endpoint = `https://${route.resource}.cognitiveservices.azure.com/providers/blackforestlabs/v1/flux-pro-1.1?api-version=preview`;
     const response = await fetch(endpoint, {
@@ -427,7 +416,7 @@ function billableMegapixels(value: unknown): number | undefined {
 export async function callAzureFlux2(
     prompt: string,
     safeParams: ImageParams,
-    userInfo: AuthResult,
+    _userInfo: AuthResult,
 ): Promise<ImageGenerationResult> {
     const model = safeParams.model as AzureFlux2Model;
     const config = AZURE_FLUX_2_CONFIG[model];
@@ -446,7 +435,7 @@ export async function callAzureFlux2(
         );
     }
 
-    await requireSafePrompt(prompt, safeParams, userInfo);
+    await requireSafePrompt(prompt);
 
     const requestBody: Record<string, unknown> = {
         prompt: sanitizeString(prompt),
@@ -466,17 +455,9 @@ export async function callAzureFlux2(
             const { buffer } = await downloadUserImage(imageUrl);
             const imageSafetyResult = await analyzeImageSafety(buffer);
             if (!imageSafetyResult.safe) {
-                const error = UpstreamError.fromProvider(400, {
+                throw UpstreamError.fromProvider(400, {
                     message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
                 });
-                await logGptImageError(
-                    prompt,
-                    safeParams,
-                    userInfo,
-                    error,
-                    imageSafetyResult,
-                );
-                throw error;
             }
             return buffer;
         }),

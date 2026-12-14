@@ -65,7 +65,7 @@ export const sandboxCommand = new Command("sandbox")
             .description("Start a sandbox you can ssh into")
             .argument(
                 "[template]",
-                "E2B template; pollinations-large has 4 vCPU and 8 GB",
+                "pollinations-large has 4 vCPU and 8 GB; pollinations-azure, pollinations-azure-large and pollinations-azure-xl (8 vCPU, 16 GB) run on Azure",
                 "pollinations",
             )
             .option(
@@ -77,14 +77,17 @@ export const sandboxCommand = new Command("sandbox")
                 async (template: string, { timeout }: { timeout?: number }) => {
                     requireKey();
                     try {
-                        const { sandboxID } = await createSandbox(
+                        const { sandboxID, notice } = await createSandbox(
                             template,
                             timeout,
                         );
                         try {
                             setupSsh();
                         } catch (err) {
-                            printResult({ id: sandboxID });
+                            printResult({
+                                id: sandboxID,
+                                ...(notice && { notice }),
+                            });
                             fail(
                                 `Sandbox ${sandboxID} created, but failed to set up ssh`,
                                 err,
@@ -98,6 +101,7 @@ export const sandboxCommand = new Command("sandbox")
                         printResult({
                             id: sandboxID,
                             ssh: `ssh ${sandboxID}.polli`,
+                            ...(notice && { notice }),
                         });
                     } catch (err) {
                         fail("Failed to create sandbox", err);
@@ -149,6 +153,7 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         `Sandbox ${id} ${runsUntil(seconds, Date.parse(endAt))}.`,
                     );
+                    if (getOutputMode() === "json") printResult({ id, endAt });
                 } catch (err) {
                     fail(`Failed to set the timeout of sandbox ${id}`, err);
                 }
@@ -167,6 +172,7 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         `Sandbox ${id} paused. Resume it with \`ssh ${id}.polli\` or \`polli sandbox timeout ${id} <seconds>\`.`,
                     );
+                    if (getOutputMode() === "json") printResult({ id });
                 } catch (err) {
                     fail(`Failed to pause sandbox ${id}`, err);
                 }
@@ -207,6 +213,7 @@ export const sandboxCommand = new Command("sandbox")
                         await killSandbox(id);
                         printSuccess(`Sandbox ${id} killed.`);
                     }
+                    if (getOutputMode() === "json") printResult({ ids });
                 } catch (err) {
                     fail("Failed to kill sandboxes", err);
                 }
@@ -223,6 +230,8 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         "ssh, scp and rsync now reach <sandbox-id>.polli",
                     );
+                    if (getOutputMode() === "json")
+                        printResult({ configured: true });
                 } catch (err) {
                     fail("Failed to set up ssh", err);
                 }

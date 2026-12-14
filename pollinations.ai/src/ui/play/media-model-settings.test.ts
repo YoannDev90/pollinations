@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     type MediaModelMetadata,
     mediaModelSettings,
+    resolveVisualSeed,
 } from "./media-model-settings";
 
 const empty: MediaModelMetadata = {
@@ -11,6 +12,34 @@ const empty: MediaModelMetadata = {
 };
 
 describe("catalog-only media settings", () => {
+    it("intersects the reference-mode limit with catalog durations", () => {
+        const selection = { duration: 12, durationLimit: 10 };
+        expect(
+            mediaModelSettings(
+                { ...empty, minDuration: 3, maxDuration: 6 },
+                selection,
+            ).duration?.max,
+        ).toBe(6);
+        expect(
+            mediaModelSettings(
+                { ...empty, allowedDurations: [4, 8, 12] },
+                selection,
+            ).duration?.options,
+        ).toEqual([4, 8]);
+        expect(
+            mediaModelSettings({ ...empty, allowedDurations: [12] }, selection)
+                .duration,
+        ).toBeUndefined();
+    });
+    it("omits the source resolution sentinel from generation parameters", () => {
+        const model = { ...empty, resolutions: ["source"] };
+        expect(mediaModelSettings(model).resolution).toBeUndefined();
+        expect(
+            mediaModelSettings(model, { resolution: "source" }).resolution,
+        ).toBeUndefined();
+        expect(model.resolutions).toEqual(["source"]);
+    });
+
     it("does not turn a saved selection or catalog default into an invented limit", () => {
         const saved = { resolution: "4k", duration: 10 };
         expect(mediaModelSettings(undefined, saved)).toEqual({
@@ -107,5 +136,20 @@ describe("catalog-only media settings", () => {
         expect(
             mediaModelSettings(empty, { resolution: "1080p", duration: 8 }),
         ).toEqual({ resolution: undefined, duration: undefined });
+    });
+});
+
+describe("Playground visual seed", () => {
+    it.each(["0", "0.0"])("keeps the explicit zero seed %s", (input) => {
+        expect(resolveVisualSeed(input, 2934)).toBe(0);
+    });
+    it.each(["", " ", "not a number"])("uses auto for %j", (input) => {
+        expect(resolveVisualSeed(input, 2934)).toBe(2934);
+    });
+    it.each([
+        ["-1", -1],
+        ["42", 42],
+    ] as const)("keeps the existing numeric seed %s", (input, expected) => {
+        expect(resolveVisualSeed(input, 2934)).toBe(expected);
     });
 });

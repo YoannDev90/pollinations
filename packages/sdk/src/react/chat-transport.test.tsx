@@ -149,6 +149,28 @@ describe("responses chat transport", () => {
         });
     });
 
+    it("shows a gateway refusal as answer text", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            sseResponse(
+                sse([
+                    {
+                        type: "response.refusal.delta",
+                        item_id: "msg_1",
+                        content_index: 0,
+                        delta: "I cannot help with that.",
+                    },
+                    { type: "response.completed", response: {} },
+                ]),
+            ),
+        );
+        const stream = await transportWithKey().sendMessages({ messages });
+        expect(await collect(stream)).toContainEqual({
+            type: "text-delta",
+            id: "msg_1",
+            delta: "I cannot help with that.",
+        });
+    });
+
     it("maps server-run MCP calls and their results to tool parts", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             sseResponse(
@@ -377,6 +399,51 @@ describe("responses chat transport", () => {
             errorText: "Responses stream ended before completion",
         });
         expect(chunks.some((chunk) => chunk.type === "finish")).toBe(false);
+    });
+
+    it.each(["complete", "failed", "truncated", "malformed"] as const)(
+        "releases the underlying response reader after a %s stream",
+        async (kind) => {
+            const frames =
+                kind === "complete"
+                    ? sse([{ type: "response.completed", response: {} }])
+                    : kind === "failed"
+                      ? sse([{ type: "error", message: "Provider failed" }])
+                      : kind === "malformed"
+                        ? "data: {\n\n"
+                        : sse([delta]);
+            const body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode(frames));
+                    controller.close();
+                },
+            });
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+            await collect(await transportWithKey().sendMessages({ messages }));
+            await vi.waitFor(() => expect(body.locked).toBe(false));
+        },
+    );
+
+    it("releases the response reader after consumer cancellation", async () => {
+        let body: ReadableStream<Uint8Array> | undefined;
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+            body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode(sse([delta])));
+                    init?.signal?.addEventListener("abort", () => {
+                        controller.error(
+                            new DOMException("Aborted", "AbortError"),
+                        );
+                    });
+                },
+            });
+            return new Response(body);
+        });
+        const stream = await transportWithKey().sendMessages({ messages });
+        const reader = stream.getReader();
+        await reader.read();
+        await reader.cancel();
+        await vi.waitFor(() => expect(body?.locked).toBe(false));
     });
 
     it("throws the Pollinations error for a rejected request", async () => {

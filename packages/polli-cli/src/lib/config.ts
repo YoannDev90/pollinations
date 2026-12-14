@@ -19,15 +19,17 @@ const CREDENTIALS_FILE = join(
 
 export interface PolliCredentials {
     apiKey?: string;
-    keyType?: "pk" | "sk";
 }
 
 export const loadCredentials = (): PolliCredentials => {
     if (!existsSync(CREDENTIALS_FILE)) return {};
     try {
-        return JSON.parse(
+        const parsed = JSON.parse(
             readFileSync(CREDENTIALS_FILE, "utf-8"),
-        ) as PolliCredentials;
+        ) as PolliCredentials | null;
+        return typeof parsed?.apiKey === "string"
+            ? { apiKey: parsed.apiKey }
+            : {};
     } catch {
         return {};
     }
@@ -58,7 +60,9 @@ export const setKeyOverride = (key: string | undefined) => {
 };
 
 export const resolveApiKey = (flagKey?: string): string | undefined =>
-    flagKey ?? _keyOverride ?? loadCredentials().apiKey;
+    flagKey ??
+    _keyOverride ??
+    (process.env.POLLINATIONS_API_KEY || loadCredentials().apiKey);
 
 export const BASE_URL =
     process.env.POLLINATIONS_BASE_URL ??

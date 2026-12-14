@@ -1,19 +1,4 @@
-import {
-    Button,
-    Chip,
-    ExternalLinkButton,
-    Eyebrow,
-    GlobeIcon,
-    Heading,
-    IconTile,
-    type IconTileProps,
-    InlineLink,
-    KeyIcon,
-    Surface,
-    TerminalIcon,
-    Text,
-    WalletIcon,
-} from "@pollinations/ui";
+import { Button, Chip, Eyebrow, InlineLink, Surface } from "@pollinations/ui";
 import { Markdown } from "@pollinations/ui/markdown";
 import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { type FC, type ReactNode, useState } from "react";
@@ -34,70 +19,6 @@ import {
 
 /** Rows shown at first and added per "Show older". */
 const PAGE_SIZE = 10;
-
-/** A launch or change pinned by hand; it shows until `until` (UTC day). */
-type Announcement = {
-    /** The day it shipped or takes effect. */
-    date: string;
-    until: string;
-    label: "New" | "Updated" | "Changing";
-    title: string;
-    text: string;
-    icon: IconTileProps["icon"];
-    cta: { label: string; href: string };
-};
-
-/**
- * Newest first. Cards share a row, so keep them even: a title of a few
- * words, one sentence of about 80 characters and a two- or three-word button.
- */
-const ANNOUNCEMENTS: Announcement[] = [
-    {
-        date: "2026-11-01",
-        until: "2026-11-15",
-        label: "Changing",
-        title: "Publishable keys",
-        text: "From Nov 1, pk_ keys only identify your app; users pay through Connect User Wallets.",
-        icon: KeyIcon,
-        cta: {
-            label: "Migrate your app",
-            href: "https://gen.pollinations.ai/docs#tag/connect-user-wallets",
-        },
-    },
-    {
-        date: "2026-10-17",
-        until: "2026-10-31",
-        label: "Updated",
-        title: "25% off selected Claude models",
-        text: "Haiku 5.5, Sonnet 5.5, Opus 5.5 and Fable 5.1: 25% off standard API prices.",
-        icon: WalletIcon,
-        cta: { label: "View models", href: "/models?q=anthropic" },
-    },
-    {
-        date: "2026-10-13",
-        until: "2026-10-27",
-        label: "Updated",
-        title: "Sandboxes",
-        text: "Now in your dashboard: create, resume and kill sandboxes, then connect over SSH.",
-        icon: TerminalIcon,
-        cta: { label: "Open Sandboxes", href: "/sandboxes" },
-    },
-    {
-        date: "2026-10-10",
-        until: "2026-10-24",
-        label: "New",
-        title: "A new pollinations.ai",
-        text: "Redesigned: try models on Play, browse community apps and meet the builders.",
-        icon: GlobeIcon,
-        cta: {
-            label: "Visit the website",
-            href: "https://pollinations.ai",
-        },
-    },
-];
-
-export const currentAnnouncements = (today: string) =>
-    ANNOUNCEMENTS.filter(({ until }) => until >= today);
 
 function changeChip(
     { action, date, changes, status }: ModelNews,
@@ -319,36 +240,6 @@ export const Changelog: FC<{ index?: NewsIndex }> = ({ index }) => {
     );
 };
 
-/** Hand-picked launches and changes as tinted feature cards that share each row. */
-export const Announcements: FC<{ items: Announcement[] }> = ({ items }) => (
-    <ul className="flex flex-wrap gap-3">
-        {items.map((item) => (
-            <Surface
-                as="li"
-                key={item.title}
-                variant="card-themed"
-                className="flex grow basis-72 flex-col gap-3 p-5 sm:p-6"
-            >
-                <div className="flex items-center gap-3">
-                    <IconTile icon={item.icon} />
-                    <Eyebrow>
-                        {item.label} · {formatNewsDate(item.date)}
-                    </Eyebrow>
-                </div>
-                <Heading as="h3" size="subsection">
-                    {item.title}
-                </Heading>
-                <Text size="sm">{item.text}</Text>
-                <div className="mt-auto pt-1">
-                    <ExternalLinkButton href={item.cta.href}>
-                        {item.cta.label}
-                    </ExternalLinkButton>
-                </div>
-            </Surface>
-        ))}
-    </ul>
-);
-
 /** The daily items as a grid of cards, newest first. */
 export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
     const [visible, setVisible] = useState(PAGE_SIZE);
@@ -360,17 +251,16 @@ export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
             <ul className="grid gap-3 sm:grid-cols-2">
                 {updates.map((item) => {
                     const { text, link } = itemLink(item.text);
+                    // Announced changes lead, each on its own row, until they start.
+                    const upcoming = item.date > today;
                     return (
                         <Surface
                             as="li"
                             key={`${item.date}-${item.title}`}
-                            className="flex flex-col gap-2"
+                            variant={upcoming ? "card-themed" : "card"}
+                            className={`flex flex-col gap-2 ${upcoming ? "sm:col-span-2" : ""}`}
                         >
-                            <Eyebrow>
-                                {item.date === today
-                                    ? "Today"
-                                    : formatNewsDate(item.date)}
-                            </Eyebrow>
+                            <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
                             <strong className="text-sm text-theme-text-strong">
                                 {item.title}
                             </strong>
